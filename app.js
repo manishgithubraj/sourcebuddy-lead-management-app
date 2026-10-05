@@ -1,0 +1,555 @@
+/* AVIONICS DIRECTORY — fixed filtering, sorting, validation and data handling */
+const COMPANY_DATA_KEY="avionicsCompaniesV1";
+function loadCompanies(){
+    return [];
+}
+function saveCompanies(){
+    if(!currentUser) return Promise.resolve();
+    const snapshot=allCompanies.map(company=>({...company}));
+    companySaveQueue=companySaveQueue.then(()=>fetch("/api/companies",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({companies:snapshot})}))
+      .then(async r=>{if(!r.ok)throw new Error("Could not save company changes");const data=await r.json();if(currentUser.role==="user"&&Array.isArray(data.companies)){allCompanies=data.companies;nextId=Math.max(0,...allCompanies.map(c=>Number(c["#"])||0))+1}})
+      .catch(err=>{console.error(err);showToast("Save failed — refresh and try again")});
+    return companySaveQueue;
+}
+let allCompanies = loadCompanies();
+let currentUser=null;
+let usersById = new Map();
+let companySaveQueue=Promise.resolve();
+let filteredCompanies = [];
+let currentPage = 1;
+let rowsPerPage = 25;
+let sortField = "Company Name";
+let sortDirection = "asc";
+let selectedCompany = null;
+let editMode = false;
+let selectedIds = new Set();
+let nextId = Math.max(0, ...allCompanies.map(c => Number(c["#"]) || 0)) + 1;
+
+const $ = id => document.getElementById(id);
+function requireAdmin(){if(currentUser?.role==="admin")return true;showToast("Admin permission required");return false}
+const THEME_KEY="avionicsDirectoryThemeV1";
+const themeOptions=[...document.querySelectorAll("[data-theme-option]")];
+const themeSwitcher=$("themeToggle").closest(".theme-switcher");
+function applyTheme(theme){
+    const selected=["dark","light","pink","aurora"].includes(theme)?theme:"dark";
+    document.body.dataset.theme=selected;
+    themeOptions.forEach(option=>{
+        const active=option.dataset.themeOption===selected;
+        option.classList.toggle("active",active);
+        option.querySelector("input").checked=active;
+    });
+    localStorage.setItem(THEME_KEY,selected);
+}
+applyTheme(localStorage.getItem(THEME_KEY)||"dark");
+themeOptions.forEach(option=>option.querySelector("input").addEventListener("change",()=>{
+    applyTheme(option.dataset.themeOption);
+    themeSwitcher.classList.add("is-collapsed");
+    option.querySelector("input").blur();
+}));
+themeSwitcher.addEventListener("click",()=>{
+    if(themeSwitcher.classList.contains("is-collapsed"))themeSwitcher.classList.remove("is-collapsed");
+});
+themeSwitcher.addEventListener("mouseleave",()=>themeSwitcher.classList.remove("is-collapsed"));
+const tableBody=$("companyTable"), showingCount=$("showingCount"), allCount=$("allCount"), totalCompanies=$("totalCompanies");
+const readyToMailCount=$("readyToMailCount"), missingDataCount=$("missingDataCount");
+const pageInfo=$("pageInfo"), prevBtn=$("prevPage"), nextBtn=$("nextPage"), selectAllBox=$("selectAll"), bulkBar=$("bulkBar"), selectedCountEl=$("selectedCount");
+const searchInput=$("searchInput"), headerSearch=$("headerSearch"), searchClear=$("searchClear"), manufacturerFilter=$("manufacturerFilter"), distributorFilter=$("distributorFilter"), sourceBuddyFilter=$("sourceBuddyFilter"), verticalFilter=$("verticalFilter");
+function updateSearchClear(){ if(searchClear) searchClear.classList.toggle("show", searchInput.value.trim().length>0); }
+searchInput?.addEventListener("input", ()=>{ if(headerSearch)headerSearch.value=searchInput.value; updateSearchClear(); });
+headerSearch?.addEventListener("input", ()=>{ searchInput.value=headerSearch.value; updateSearchClear(); applyFilters(); });
+searchClear?.addEventListener("click", ()=>{ searchInput.value=""; if(headerSearch)headerSearch.value=""; updateSearchClear(); applyFilters(); searchInput.focus(); });
+const emailFilter=$("emailFilter"), phoneFilter=$("phoneFilter"), websiteFilter=$("websiteFilter"), linkedinFilter=$("linkedinFilter"), statusFilter=$("statusFilter"), duplicateFilter=$("duplicateFilter");
+const mailStatusFilter=$("mailStatusFilter");
+const sortBy=$("sortBy"), sortDirectionBtn=$("sortDirection"), pageSize=$("pageSize"), resetBtn=$("resetBtn"), activeFilters=$("activeFilters");
+
+function escapeHtml(v){ return v==null?"":String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function clean(v){ const s=String(v??"").trim(); return s==="0"?"":s; }
+function normalizeBoolean(v){
+    const s=String(v??"").trim().toLowerCase();
+    return ["yes","y","true","1"].includes(s) ? "yes" : "no";
+}
+function primaryName(c){ return clean(c["Name"]) || clean(c["POC 1"]); }
+function primaryEmail(c){ return clean(c["Email.1"]) || clean(c["Email"]); }
+function primaryPhone(c){ return clean(c["Number"]) || clean(c["Phone."]); }
+function website(c){ return clean(c["Unnamed: 2"]) || clean(c["Website"]); }
+function linkedin(c){ return clean(c["LinkedIN"]) || clean(c["LinkedIn"]); }
+function companyKey(v){ return clean(v).toLowerCase().replace(/&/g,"and").replace(/\b(pvt|private|limited|ltd|llp|inc|corp|corporation|company|co)\b\.?/g,"").replace(/[^a-z0-9]/g,""); }
+function duplicateCounts(){ const m=new Map(); allCompanies.forEach(c=>{const k=companyKey(c["Company Name"]); if(k)m.set(k,(m.get(k)||0)+1)}); return m; }
+function isComplete(c){ return Boolean(clean(c["Company Name"]) && website(c) && primaryName(c) && primaryEmail(c) && primaryPhone(c)); }
+function hasValue(value, wanted){ return !wanted || (wanted==="yes" ? Boolean(clean(value)) : !clean(value)); }
+
+const MAIL_STATE_KEY="avionicsMailStateV1";
+const MAIL_TEMPLATE_KEY="avionicsMailTemplatesCampaignV2";
+const LEGACY_MAIL_TEMPLATE_KEY="avionicsMailTemplatesDay1V1";
+const MAIL_SENDER_KEY="avionicsApprovedSenderV1";
+const UPLOADED_MAIL_TEMPLATES_KEY="avionicsUploadedMailTemplatesV1";
+let approvedSender=localStorage.getItem(MAIL_SENDER_KEY)||"";
+let uploadedMailTemplates=JSON.parse(localStorage.getItem(UPLOADED_MAIL_TEMPLATES_KEY)||"[]");
+const CAMPAIGN_STAGES=[
+    {id:"day1",label:"Day 1"},
+    {id:"day3",label:"Day 3"},
+    {id:"day7",label:"Day 7"}
+];
+const DEFAULT_TEMPLATES={
+    manufacturer:{
+        day1:{
+        subject:"Customer didn't complain. They just stopped calling",
+        body:"{{greeting}}\n\nThere's a revenue leak most manufacturing companies never track.\n\nA customer sends an enquiry. Sourcing gets delayed but finally the quote goes out. No response.\n\nThey don't say your price was wrong. They just quietly moved the order — and slowly stopped sending enquiries.\n\nQuick question — Do you know what is the revenue lost due to delayed RFQ responses?\n\nBook a meeting to know more: https://cal.com/suhaas-idamtat-lzk0ft/let-s-connect-source-buddy\n\nAnurag Kumar\nIdamTat Technologies and Services LLP\n+91 8431910393\nwww.idamtat.in"
+        },
+        day3:{
+            subject:"How one manufacturer stopped losing orders to slow quotes",
+           body:"{{greeting}}\n\nA manufacturer in Bengaluru — similar size to [company]— was losing time and money in two places.\n\nOne: RFQ cycles taking 10-15 days when customers expected 7.\nTwo: Two projects sourcing the same component separately, paying more than they needed to.\n\nSource Buddy fixed both.\n\nQuote cycles dropped to < 7 days. Substantial savings achieved in 3 weeks just from consolidating parts across projects.\n\nNo new headcount. No big implementation. Results in the first month.\n\nWould it make sense to show you this on a 20-minute call?\n\nBook a meeting to know more: https://cal.com/suhaas-idamtat-lzk0ft/let-s-connect-source-buddy\n\nAnurag Kumar\nIdamTat Technologies and Services LLP\n+91 8431910393\nwww.idamtat.in"
+        },
+        day7:{
+            subject:"3 months free — show your MD the numbers",
+            body:"{{greeting}}\n\nLast one from me — I'll keep it short.\n\nWe're offering sourcing teams 3 months of free access to Source Buddy. No fees. No commitment.\n\nRun it on your next project. Track the time saved and the cost difference. Then decide if it's worth continuing.\n\nMost managers who adopt Source Buddy improve their RFQ turnaround time and win more orders.\n\nWorth a 20-minute conversation to see if it fits.\n\nBook a meeting to know more: https://cal.com/suhaas-idamtat-lzk0ft/let-s-connect-source-buddy\n\nAnurag Kumar\nIdamTat Technologies and Services LLP\n+91 8431910393\nwww.idamtat.in"
+        }
+    },
+    distributor:{
+        day1:{
+        subject:"How much revenue did you lose to a delayed quote this week?",
+        body:"{{greeting}}\n\nIn components trading, the fastest and most accurate quote wins the order.\n\nWhen a BOM lands in your inbox, how long does your team take to check stock availability, lead times, and best price — before you can even quote? That delay is costing you orders.\n\nSource Buddy is built for traders like you — to pull multi-vendor pricing fast, compare quotes side by side, and respond before your competitor even finishes checking with suppliers.\n\nWorth a 20-minute conversation?\n\nBook a meeting to know more: https://cal.com/suhaas-idamtat-lzk0ft/let-s-connect-source-buddy\n\nWarm regards,\nAnurag Kumar\nIdam TAT — Source Buddy\n+91 8431910393\nwww.idamtat.in"
+        },
+        day3:{
+            subject:"Winning the order -  but at what margin Price?",
+            body:"{{greeting}}\n\nFollowing up on my earlier note.\n\nQuoting fast is only half the battle.\n\nWhen sourcing is done manually — checking suppliers one by one, under pressure to respond quickly — your team settles for the first available price, not the best one. Duties and landed costs get missed. And the margin you intended is not the margin you invoice.\n\nSource Buddy is built for traders like you — to evaluate stock availability, lead times, and best price simultaneously, so your team can quote fast without compromising on margin.\n\nWin the order. And win it at the right price.\n\nWorth a 20-minute conversation?\n\nBook a meeting to know more: https://cal.com/suhaas-idamtat-lzk0ft/let-s-connect-source-buddy\n\nWarm regards,\nAnurag Kumar\nIdam TAT — Source Buddy\n+91 8431910393\nwww.idamtat.in"
+        },
+        day7:{
+            subject:"Should I stop reaching out?",
+            body:"{{greeting}}\n\nThis is my last note—I promise.\n\nTwo things cost traders revenue every day — a slow quote and a wrong price. Source Buddy's sourcing workflow solves both — multi-vendor pricing, fast comparison, accurate quoting — before your competitor even responds.\n\nIf the timing is not right, no problem. Happy to reconnect when it makes sense.\n\nEither way, best of luck with the business.\n\nWorth a 20-minute conversation to see if it fits.\n\nBook a meeting to know more: https://cal.com/suhaas-idamtat-lzk0ft/let-s-connect-source-buddy\n\nAnurag Kumar\nIdamTat Technologies and Services LLP\n+91 8431910393\nwww.idamtat.in"
+        }
+    }
+};
+function campaignTemplates(saved){
+    const result={};
+    Object.keys(DEFAULT_TEMPLATES).forEach(category=>{
+        result[category]={};
+        CAMPAIGN_STAGES.forEach(({id})=>{
+            const legacyDay1=saved?.[category]?.subject?saved[category]:null;
+            result[category][id]=saved?.[category]?.[id]||((id==="day1"&&legacyDay1)?legacyDay1:DEFAULT_TEMPLATES[category][id]);
+        });
+    });
+    return result;
+}
+function campaignMailState(saved){return Object.fromEntries(Object.entries(saved||{}).map(([companyId,value])=>[companyId,value?.status?{day1:value}:value]))}
+let mailState=campaignMailState(JSON.parse(localStorage.getItem(MAIL_STATE_KEY)||"{}"));
+let mailTemplates=campaignTemplates(JSON.parse(localStorage.getItem(MAIL_TEMPLATE_KEY)||localStorage.getItem(LEGACY_MAIL_TEMPLATE_KEY)||"null"));
+let mailingCompany=null;
+let mailingQueue=[];
+let mailingQueueIndex=-1;
+let mailingStage="day1";
+function saveMailState(){localStorage.setItem(MAIL_STATE_KEY,JSON.stringify(mailState))}
+function saveMailTemplates(){localStorage.setItem(MAIL_TEMPLATE_KEY,JSON.stringify(mailTemplates))}
+function stageStatus(c,stage=mailingStage){return mailState[String(c["#"])]?.[stage]?.status||"not-sent"}
+function mailStatus(c){if(!primaryEmail(c))return"no-email";return stageStatus(c,"day1")==="sent"?"sent":"not-sent"}
+function isReadyToMail(c,stage="day1"){return Boolean(primaryEmail(c)&&templateTypeFor(c)&&stageStatus(c,stage)!=="sent")}
+function templateTypeFor(c){
+    const m=normalizeBoolean(c["Manufacturer"])==="yes",d=normalizeBoolean(c["Distributor"])==="yes";
+    if(m&&!d)return"manufacturer";
+    if(d&&!m)return"distributor";
+    return null;
+}
+const GENERIC_MAILBOX_NAMES=new Set(["accounts","admin","billing","careers","contact","contactus","customercare","customerservice","enquiry","enquiries","help","hello","hr","info","inquiry","inquiries","marketing","office","orders","sales","service","support","team"]);
+function companyNameForTeamGreeting(companyName){
+    const name=clean(companyName);
+    const hasLegalSuffix=/\b(pvt\.?\s*ltd\.?|private\s+limited|ltd\.?|limited|llp|inc\.?|corp\.?|corporation|company)\b/i.test(name);
+    return hasLegalSuffix?name:`${name} Pvt. Ltd.`;
+}
+function greetingFor(c){
+    const contactName=primaryName(c)||"";
+    const nameWithoutPrefix=contactName.replace(/^(mr|mrs|ms|dr)\.?\s*/i,"").trim();
+    const firstName=nameWithoutPrefix.split(/\s+/)[0]||"";
+    const emailUsername=primaryEmail(c).split("@")[0].toLowerCase();
+    const emailParts=emailUsername.split(/[._-]+/).filter(Boolean);
+    const normalizedEmailUsername=emailUsername.replace(/[._-]/g,"");
+    const isGenericMailbox=emailParts.some(part=>GENERIC_MAILBOX_NAMES.has(part));
+    const nameParts=nameWithoutPrefix.toLowerCase().split(/[^a-z0-9]+/).filter(part=>part.length>1);
+    const emailMatchesPoc=nameParts.some(part=>normalizedEmailUsername.includes(part));
+    const emailNamePart=emailParts.find(part=>/^[a-z]{2,}$/.test(part)&&!GENERIC_MAILBOX_NAMES.has(part));
+    const emailFirstName=emailNamePart?`${emailNamePart.charAt(0).toUpperCase()}${emailNamePart.slice(1)}`:"";
+    if(isGenericMailbox)return `Hi Team at ${companyNameForTeamGreeting(c["Company Name"])},`;
+    if(emailMatchesPoc&&firstName)return `Hi ${firstName},`;
+    if(emailFirstName)return `Hi ${emailFirstName},`;
+    return `Hi Team at ${companyNameForTeamGreeting(c["Company Name"])},`;
+}
+function fillTemplate(text,c){
+    const name=primaryName(c)||"";
+    const firstName=name.replace(/^(mr|mrs|ms|dr)\.?\s*/i,"").trim().split(/\s+/)[0]||"";
+    const companyName=clean(c["Company Name"]);
+    const vars={contact_name:name,first_name:firstName,company_name:companyName,email:primaryEmail(c),vertical:clean(c["Vertical"]),greeting:greetingFor(c)};
+    return String(text||"").replace(/\{\{(\w+)\}\}/g,(m,k)=>vars[k]??m);
+}
+function mailStatusBadge(c){
+    const s=mailStatus(c);
+    if(s==="sent")return'<span class="mail-status sent">SENT</span>';
+    if(s==="no-email")return'<span class="mail-status no-email">NO EMAIL</span>';
+    return isReadyToMail(c)?'<span class="mail-status ready">MAIL</span>':'<span class="mail-status pending">CHECK DATA</span>';
+}
+
+
+function calculateKPIs(){
+    totalCompanies.textContent=allCompanies.length;
+    readyToMailCount.textContent=allCompanies.filter(c=>isReadyToMail(c)).length;
+    missingDataCount.textContent=allCompanies.filter(c=>!isComplete(c)).length;
+    allCount.textContent=allCompanies.length;
+}
+function badge(v){ return normalizeBoolean(v)==="yes"?'<span class="badge green">YES</span>':'<span class="badge gray">NO</span>'; }
+function safeLink(raw){ const v=clean(raw); if(!v)return ""; const href=/^https?:\/\//i.test(v)?v:`https://${v}`; return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Visit</a>`; }
+function websiteLink(raw){ const v=clean(raw); if(!v)return "-"; const href=/^https?:\/\//i.test(v)?v:`https://${v}`; return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(v)}</a>`; }
+
+function populateVerticalFilter(){
+    const current=verticalFilter.value;
+    const vals=[...new Set(allCompanies.map(c=>clean(c["Vertical"])).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:"base"}));
+    verticalFilter.innerHTML='<option value="">All</option>';
+    vals.forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;verticalFilter.appendChild(o)});
+    verticalFilter.value=vals.includes(current)?current:"";
+}
+
+function searchableText(c){ return [c["Company Name"],primaryName(c),primaryEmail(c),primaryPhone(c),c["Vertical"]].map(clean).join(" ").toLowerCase(); }
+function applyFilters(){
+    const keyword=searchInput.value.trim().toLowerCase();
+    const duplicateMap=duplicateCounts();
+    filteredCompanies=allCompanies.filter(c=>{
+        const isDup=(duplicateMap.get(companyKey(c["Company Name"]))||0)>1;
+        return (!keyword || searchableText(c).includes(keyword))
+            && (!manufacturerFilter.value || normalizeBoolean(c["Manufacturer"])===manufacturerFilter.value.toLowerCase())
+            && (!distributorFilter.value || normalizeBoolean(c["Distributor"])===distributorFilter.value.toLowerCase())
+            && (!sourceBuddyFilter.value || normalizeBoolean(c["Source Buddy"])===sourceBuddyFilter.value.toLowerCase())
+            && (!verticalFilter.value || clean(c["Vertical"])===verticalFilter.value)
+            && hasValue(primaryEmail(c),emailFilter.value)
+            && hasValue(primaryPhone(c),phoneFilter.value)
+            && hasValue(website(c),websiteFilter.value)
+            && hasValue(linkedin(c),linkedinFilter.value)
+            && (!statusFilter.value || (statusFilter.value==="complete" ? isComplete(c) : !isComplete(c)))
+            && (!duplicateFilter.value || (duplicateFilter.value==="yes" ? isDup : !isDup))
+            && (!mailStatusFilter.value
+                || (mailStatusFilter.value==="ready" && isReadyToMail(c))
+                || (mailStatusFilter.value==="not-sent" && mailStatus(c)==="not-sent")
+                || (mailStatusFilter.value==="sent" && mailStatus(c)==="sent")
+                || (mailStatusFilter.value==="no-email" && mailStatus(c)==="no-email"));
+    });
+    currentPage=1;
+    applySorting(false);
+    renderActiveFilters();
+}
+function applySorting(render=true){
+    filteredCompanies.sort((a,b)=>{
+        let A=sortValue(a,sortField), B=sortValue(b,sortField);
+        const result=String(A).localeCompare(String(B),undefined,{numeric:true,sensitivity:"base"});
+        return sortDirection==="asc"?result:-result;
+    });
+    if(render) renderTable(); else renderTable();
+    updateSortUI();
+}
+function sortValue(c,field){ if(field==="Name")return primaryName(c); if(field==="Email.1")return primaryEmail(c); if(field==="Number")return primaryPhone(c); if(field==="Assigned To")return c.assigned_user_id ? (usersById.get(c.assigned_user_id)?.name || 'Assigned') : 'Unassigned'; return c[field]??""; }
+function updateSortUI(){
+    if(sortDirectionBtn) sortDirectionBtn.innerHTML=sortDirection==="asc"?'<i class="fa-solid fa-arrow-up-a-z"></i> ASC':'<i class="fa-solid fa-arrow-down-z-a"></i> DESC';
+    document.querySelectorAll("thead th").forEach(th=>{th.classList.remove("sort-active"); const a=th.querySelector(".sort-arrow"); if(a)a.remove()});
+    const map={"#":1,"Company Name":2,"Unnamed: 2":3,"Manufacturer":4,"Distributor":5,"Source Buddy":6,"Assigned To":7,"Name":8,"Email.1":9,"Number":10};
+    const th=document.querySelectorAll("thead th")[map[sortField]];
+    if(th){th.classList.add("sort-active"); const span=document.createElement("span");span.className="sort-arrow";span.textContent=sortDirection==="asc"?"↑":"↓";th.appendChild(span)}
+}
+
+function renderTable(){
+    tableBody.innerHTML="";
+    const isAdmin=currentUser?.role==="admin";
+    document.querySelectorAll(".assigned-to-col").forEach(el=>el.hidden=!isAdmin);
+    const effectiveRows=rowsPerPage===Infinity?Math.max(filteredCompanies.length,1):rowsPerPage;
+    const start=(currentPage-1)*effectiveRows, pageData=filteredCompanies.slice(start,start+effectiveRows);
+    pageData.forEach(c=>{
+        const id=c["#"], tr=document.createElement("tr"); if(selectedIds.has(id))tr.classList.add("selected");
+        const assignedLabel = c.assigned_user_id ? (usersById.get(c.assigned_user_id)?.name || 'Assigned') : 'Unassigned';
+        const assignedColumn=isAdmin?`<td class="assigned-to-col">${escapeHtml(assignedLabel)}</td>`:"";
+        tr.innerHTML=`<td class="checkbox-col"><input type="checkbox" data-id="${escapeHtml(id)}" ${selectedIds.has(id)?"checked":""}></td><td>${escapeHtml(id)}</td><td class="company">${escapeHtml(c["Company Name"])}</td><td>${safeLink(website(c))}</td><td>${badge(c["Manufacturer"])}</td><td>${badge(c["Distributor"])}</td><td>${badge(c["Source Buddy"])}</td>${assignedColumn}<td>${escapeHtml(primaryName(c))}</td><td>${escapeHtml(primaryEmail(c))}</td><td>${escapeHtml(primaryPhone(c))}</td><td><button class="row-mail-btn ${mailStatus(c)==="sent"?"sent":""}" data-mail-id="${escapeHtml(id)}" ${!isReadyToMail(c)&&mailStatus(c)!=="sent"?"disabled":""}>${mailStatusBadge(c)}</button></td>`;
+        tr.querySelector("input").addEventListener("click",e=>{e.stopPropagation();toggleSelect(id,e.target.checked)});
+        const mailBtn=tr.querySelector(".row-mail-btn");mailBtn.addEventListener("click",e=>{e.stopPropagation();openMailPreview(c)});
+        tr.addEventListener("click",()=>openCompany(c)); tableBody.appendChild(tr);
+    });
+    showingCount.textContent=filteredCompanies.length; allCount.textContent=allCompanies.length; updatePagination(); updateSelectAllState();
+}
+function flashTableRow(id,className){
+    const row=[...tableBody.children].find(tr=>tr.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
+    if(!row)return;
+    row.classList.add(className);
+    row.addEventListener("animationend",()=>row.classList.remove(className),{once:true});
+}
+function updatePagination(){ const rp=rowsPerPage===Infinity?Math.max(filteredCompanies.length,1):rowsPerPage; const pages=Math.max(1,Math.ceil(filteredCompanies.length/rp)); if(currentPage>pages)currentPage=pages; pageInfo.textContent=`Page ${currentPage} of ${pages}`; prevBtn.disabled=currentPage===1; nextBtn.disabled=currentPage>=pages; }
+prevBtn.onclick=()=>{if(currentPage>1){currentPage--;renderTable()}};
+nextBtn.onclick=()=>{const rp=rowsPerPage===Infinity?Math.max(filteredCompanies.length,1):rowsPerPage;if(currentPage<Math.ceil(filteredCompanies.length/rp)){currentPage++;renderTable()}};
+
+const filterControls=[searchInput,manufacturerFilter,distributorFilter,sourceBuddyFilter,verticalFilter,emailFilter,phoneFilter,websiteFilter,linkedinFilter,statusFilter,duplicateFilter,mailStatusFilter];
+filterControls.forEach(el=>el.addEventListener(el===searchInput?"input":"change",applyFilters));
+if(sortBy) sortBy.addEventListener("change",()=>{sortField=sortBy.value;sortDirection="asc";applySorting()});
+if(sortDirectionBtn) sortDirectionBtn.addEventListener("click",()=>{sortDirection=sortDirection==="asc"?"desc":"asc";applySorting()});
+pageSize.addEventListener("change",()=>{rowsPerPage=pageSize.value==="all"?Infinity:Number(pageSize.value);currentPage=1;renderTable()});
+resetBtn.addEventListener("click",resetFilters);
+function resetFilters(){ filterControls.forEach(el=>el.value=""); sortField="Company Name";sortDirection="asc";if(sortBy)sortBy.value=sortField;currentPage=1;applyFilters(); }
+
+const chipDefs=[[searchInput,"Search"],[manufacturerFilter,"Manufacturer"],[distributorFilter,"Distributor"],[sourceBuddyFilter,"Source Buddy"],[verticalFilter,"Vertical"],[emailFilter,"Has Email"],[phoneFilter,"Has Phone"],[websiteFilter,"Has Website"],[linkedinFilter,"Has LinkedIn"],[statusFilter,"Status"],[duplicateFilter,"Duplicate"],[mailStatusFilter,"Mail Status"]];
+function renderActiveFilters(){
+    activeFilters.innerHTML="";
+    chipDefs.forEach(([el,label])=>{if(!el.value)return; const chip=document.createElement("span");chip.className="filter-chip";chip.innerHTML=`${escapeHtml(label)}: ${escapeHtml(el.value)} <button title="Remove filter">×</button>`;chip.querySelector("button").onclick=()=>{el.value="";applyFilters()};activeFilters.appendChild(chip)});
+    if(activeFilters.children.length){const clear=document.createElement("button");clear.className="btn-ghost-sm";clear.textContent="Clear All Filters";clear.onclick=resetFilters;activeFilters.appendChild(clear)}
+}
+
+document.querySelectorAll("thead th").forEach((th,index)=>{if(th.classList.contains("checkbox-col"))return;th.onclick=()=>{const map={1:"#",2:"Company Name",3:"Unnamed: 2",4:"Manufacturer",5:"Distributor",6:"Source Buddy",7:"Assigned To",8:"Name",9:"Email.1",10:"Number"};if(!map[index])return;if(sortField===map[index])sortDirection=sortDirection==="asc"?"desc":"asc";else{sortField=map[index];sortDirection="asc"}if(sortBy)sortBy.value=[...sortBy.options].some(o=>o.value===sortField)?sortField:sortBy.value;applySorting()}});
+
+function currentPageCompanies(){const rp=rowsPerPage===Infinity?Math.max(filteredCompanies.length,1):rowsPerPage;const start=(currentPage-1)*rp;return filteredCompanies.slice(start,start+rp)}
+function toggleSelect(id,checked){checked?selectedIds.add(id):selectedIds.delete(id);updateBulkBar();updateSelectAllState();const row=[...tableBody.children].find(tr=>tr.querySelector(`input[data-id="${CSS.escape(String(id))}"]`));if(row)row.classList.toggle("selected",checked)}
+function updateSelectAllState(){const ids=currentPageCompanies().map(c=>c["#"]);selectAllBox.checked=ids.length>0&&ids.every(id=>selectedIds.has(id));selectAllBox.indeterminate=ids.some(id=>selectedIds.has(id))&&!selectAllBox.checked}
+selectAllBox.addEventListener("change",()=>{currentPageCompanies().forEach(c=>selectAllBox.checked?selectedIds.add(c["#"]):selectedIds.delete(c["#"]));renderTable();updateBulkBar()});
+function updateBulkBar(){selectedCountEl.textContent=selectedIds.size;bulkBar.classList.toggle("show",selectedIds.size>0)}
+$("bulkClear").onclick=()=>{selectedIds.clear();renderTable();updateBulkBar()};
+$("bulkCopyEmails").onclick=()=>{const emails=allCompanies.filter(c=>selectedIds.has(c["#"])).map(primaryEmail).filter(Boolean);navigator.clipboard.writeText(emails.join(", "));showToast(`${emails.length} email(s) copied`)};
+$("bulkExport").onclick=()=>downloadCsv(allCompanies.filter(c=>selectedIds.has(c["#"])),"selected-companies.csv");
+$("bulkDelete").onclick=()=>{
+    if(!requireAdmin()||!confirm(`Delete ${selectedIds.size} selected companies? This cannot be undone.`))return;
+    const rows=[...tableBody.children].filter(tr=>{const cb=tr.querySelector("[data-id]");return cb&&selectedIds.has(cb.dataset.id)||cb&&selectedIds.has(Number(cb.dataset.id))});
+    rows.forEach(tr=>tr.classList.add("row-removing"));
+    const finish=()=>{allCompanies=allCompanies.filter(c=>!selectedIds.has(c["#"]));selectedIds.clear();refreshData();updateBulkBar();showToast("Selected companies deleted")};
+    setTimeout(finish, rows.length?260:0);
+};
+
+function toCsvValue(v){const s=String(v??"");return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s}
+function downloadCsv(rows,filename){if(!rows.length){showToast("Nothing to export");return}const headers=[...new Set(rows.flatMap(Object.keys))];const lines=[headers.map(toCsvValue).join(","),...rows.map(r=>headers.map(h=>toCsvValue(r[h])).join(","))];const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
+const exportMenuBtn=$("exportMenuBtn"),exportDropdown=$("exportDropdown");exportMenuBtn.onclick=e=>{e.stopPropagation();exportDropdown.classList.toggle("show")};document.addEventListener("click",()=>exportDropdown.classList.remove("show"));
+$("exportAllCsv").onclick=()=>downloadCsv(allCompanies,"all-companies.csv");$("exportFilteredCsv").onclick=()=>downloadCsv(filteredCompanies,"filtered-companies.csv");
+$("exportDataFile").onclick=()=>{const blob=new Blob([`const COMPANIES = ${JSON.stringify(allCompanies,null,2)};`],{type:"text/javascript"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="companies.js";a.click();URL.revokeObjectURL(url);showToast("Data file downloaded — replace companies.js to keep changes permanently")};
+
+const importBtn=$("importBtn"),importFile=$("importFile");importBtn.onclick=()=>importFile.click();
+importFile.addEventListener("change",event=>{const file=event.target.files[0];if(file)addNotification(`Importing ${file.name}…`)});
+importFile.addEventListener("change",e=>{const file=e.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=evt=>{try{const rows=parseCsv(evt.target.result),mapped=rows.map(mapImportedRow).filter(c=>clean(c["Company Name"]));let added=0,skipped=0;const keys=new Set(allCompanies.map(c=>companyKey(c["Company Name"])).filter(Boolean));mapped.forEach(c=>{const k=companyKey(c["Company Name"]);if(keys.has(k)){skipped++;return}c["#"]=currentUser?.role==="user"?`new-${crypto.randomUUID()}`:nextId++;allCompanies.push(c);keys.add(k);added++});refreshData();showToast(`${added} imported${skipped?`, ${skipped} duplicate(s) skipped`:""}`)}catch(err){console.error(err);showToast("Import failed — check the CSV format")}importFile.value=""};reader.readAsText(file)});
+function parseCsv(text){const rows=[];let row=[],cur="",quoted=false;for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cur+='"';i++}else quoted=!quoted}else if(ch===","&&!quoted){row.push(cur);cur=""}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(cur);if(row.some(v=>v.trim()!==""))rows.push(row);row=[];cur=""}else cur+=ch}row.push(cur);if(row.some(v=>v.trim()!==""))rows.push(row);if(rows.length<2)return[];const headers=rows[0].map(h=>h.trim());return rows.slice(1).map(values=>Object.fromEntries(headers.map((h,i)=>[h,(values[i]??"").trim()]))) }
+function mapImportedRow(row){const find=(...names)=>{for(const n of names){const k=Object.keys(row).find(k=>k.trim().toLowerCase()===n.toLowerCase());if(k)return row[k]}return""};return{"Company Name":find("Company Name","Company"),"Unnamed: 2":find("Website","Unnamed: 2"),"Vertical":find("Vertical"),"Manufacturer":normalizeBoolean(find("Manufacturer"))==="yes"?"Yes":"No","Distributor":normalizeBoolean(find("Distributor"))==="yes"?"Yes":"No","Source Buddy":normalizeBoolean(find("Source Buddy"))==="yes"?"Yes":"No","Name":find("POC","POC 1","Contact Name","Main Contact","Name"),"Designation 1":find("Designation","Designation 1"),"Email.1":find("Email","Email.1"),"Number":find("Phone","Phone.","Number","Mobile"),"LinkedIN":find("LinkedIn","LinkedIN")}}
+
+function validEmail(v){return !v||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)}
+function validPhone(v){return !v||/^[+\d][\d\s().-]{6,20}$/.test(v)}
+function validUrl(v,linkedinOnly=false){if(!v)return true;try{const u=new URL(/^https?:\/\//i.test(v)?v:`https://${v}`);return !linkedinOnly||/(^|\.)linkedin\.com$/i.test(u.hostname)}catch{return false}}
+function validateFields({email,phone,site,linked}){if(!validEmail(email)){showToast("Enter a valid email address");return false}if(!validPhone(phone)){showToast("Enter a valid phone number");return false}if(!validUrl(site)){showToast("Enter a valid website URL");return false}if(!validUrl(linked,true)){showToast("Enter a valid LinkedIn URL");return false}return true}
+function findDuplicate(name,excludeId=null){const key=companyKey(name);return allCompanies.find(c=>c["#"]!==excludeId&&companyKey(c["Company Name"])===key)}
+
+const addModal=$("addModal"),modalOverlay=$("modalOverlay");$("addCompanyBtn").onclick=openAddModal;$("closeModal").onclick=closeAddModal;$("cancelNewCompany").onclick=closeAddModal;modalOverlay.onclick=closeAddModal;
+function openAddModal(){["f_name","f_website","f_vertical","f_pocname","f_designation","f_email","f_phone","f_linkedin"].forEach(id=>$(id).value="");$("f_manufacturer").value=$("f_distributor").value=$("f_sourcebuddy").value="No";addModal.classList.add("open");modalOverlay.classList.add("show")}
+function closeAddModal(){addModal.classList.remove("open");modalOverlay.classList.remove("show")}
+$("saveNewCompany").onclick=()=>{const name=$("f_name").value.trim(),site=$("f_website").value.trim(),email=$("f_email").value.trim(),phone=$("f_phone").value.trim(),linked=$("f_linkedin").value.trim();if(!name){showToast("Company name is required");return}if(!validateFields({email,phone,site,linked}))return;const dup=findDuplicate(name);if(dup&&!confirm(`A similar company already exists: "${dup["Company Name"]}". Add anyway?`))return;const newId=currentUser?.role==="user"?`new-${crypto.randomUUID()}`:nextId++;allCompanies.unshift({"#":newId,"Company Name":name,"Unnamed: 2":site,"Vertical":$("f_vertical").value.trim(),"Manufacturer":$("f_manufacturer").value,"Distributor":$("f_distributor").value,"Source Buddy":$("f_sourcebuddy").value,"Name":$("f_pocname").value.trim(),"Designation 1":$("f_designation").value.trim(),"Email.1":email,"Number":phone,"LinkedIN":linked});currentPage=1;refreshData();closeAddModal();flashTableRow(newId,"row-added");showToast("Company added")};
+
+const detailsPanel=$("detailsPanel"),overlay=$("overlay"),panelCompany=$("panelCompany"),panelBody=$("panelBody"),editToggleBtn=$("editToggle"),toast=$("toast");
+const FIELD_DEFS=[{group:"Company Information",fields:[{label:"Website",key:"Unnamed: 2",link:true},{label:"Vertical",key:"Vertical"},{label:"Manufacturer",key:"Manufacturer",select:true},{label:"Distributor",key:"Distributor",select:true},{label:"Source Buddy",key:"Source Buddy",select:true}]},{group:"Primary Contact",fields:[{label:"Name",key:"__primaryName"},{label:"Designation",key:"Designation 1"},{label:"Email",key:"__primaryEmail"},{label:"Phone",key:"__primaryPhone"},{label:"LinkedIn",key:"LinkedIN",link:true}]},{group:"Secondary Contact",fields:[{label:"POC",key:"POC 2"},{label:"Designation",key:"Designation 2"},{label:"LinkedIn",key:"LinkedIN.1",link:true}]},{group:"Third Contact",fields:[{label:"POC",key:"POC 3"},{label:"Designation",key:"Designation 3"},{label:"LinkedIn",key:"LinkedIN.2",link:true}]}];
+function panelValue(c,key){if(key==="__primaryName")return primaryName(c);if(key==="__primaryEmail")return primaryEmail(c);if(key==="__primaryPhone")return primaryPhone(c);return c[key]??""}
+function panelTargetKey(c,key){if(key==="__primaryName")return clean(c["Name"])?"Name":"POC 1";if(key==="__primaryEmail")return clean(c["Email.1"])?"Email.1":"Email";if(key==="__primaryPhone")return clean(c["Number"])?"Number":"Phone.";return key}
+function openCompany(c){selectedCompany=c;editMode=false;editToggleBtn.innerHTML='<i class="fa-solid fa-pen"></i> Edit';renderPanel();detailsPanel.classList.add("open");overlay.classList.add("show")}
+function renderPanel(){panelCompany.textContent=selectedCompany["Company Name"]||"";let html="";FIELD_DEFS.forEach(section=>{html+=`<div class="info-card"><h3>${section.group}</h3>`;section.fields.forEach(f=>{const val=panelValue(selectedCompany,f.key),target=panelTargetKey(selectedCompany,f.key);if(editMode){html+=f.select?`<div class="info-row"><span>${f.label}</span><select data-field="${target}" style="width:120px"><option value="No" ${normalizeBoolean(val)==="no"?"selected":""}>No</option><option value="Yes" ${normalizeBoolean(val)==="yes"?"selected":""}>Yes</option></select></div>`:`<div class="info-row"><span>${f.label}</span><input data-field="${target}" value="${escapeHtml(val)}"></div>`}else{html+=`<div class="info-row"><span>${f.label}</span><span>${f.link?websiteLink(val):(escapeHtml(val)||"-")}</span></div>`}});html+="</div>"});panelBody.innerHTML=html}
+editToggleBtn.onclick=()=>{if(editMode){const pending={};panelBody.querySelectorAll("[data-field]").forEach(el=>pending[el.dataset.field]=el.value.trim());const email=pending["Email.1"]??pending["Email"]??primaryEmail(selectedCompany),phone=pending["Number"]??pending["Phone."]??primaryPhone(selectedCompany),site=pending["Unnamed: 2"]??website(selectedCompany),linked=pending["LinkedIN"]??linkedin(selectedCompany);if(!validateFields({email,phone,site,linked}))return;Object.assign(selectedCompany,pending);editMode=false;editToggleBtn.innerHTML='<i class="fa-solid fa-pen"></i> Edit';refreshData();flashTableRow(selectedCompany["#"],"row-updated");showToast("Changes saved")}else{editMode=true;editToggleBtn.innerHTML='<i class="fa-solid fa-check"></i> Save'}renderPanel()};
+$("closePanel").onclick=closeDetails;overlay.onclick=closeDetails;function closeDetails(){detailsPanel.classList.remove("open");overlay.classList.remove("show");editMode=false}
+$("copyEmail").onclick=()=>{const v=selectedCompany?primaryEmail(selectedCompany):"";if(!v){showToast("No email available");return}navigator.clipboard.writeText(v);showToast("Email copied")};
+$("copyPhone").onclick=()=>{const v=selectedCompany?primaryPhone(selectedCompany):"";if(!v){showToast("No phone available");return}navigator.clipboard.writeText(v);showToast("Phone copied")};
+$("exportCompany").onclick=()=>selectedCompany&&downloadCsv([selectedCompany],`${selectedCompany["Company Name"]||"company"}.csv`);
+$("deleteCompany").onclick=()=>{
+    if(!requireAdmin()||!selectedCompany||!confirm(`Delete "${selectedCompany["Company Name"]}"? This cannot be undone.`))return;
+    const id=selectedCompany["#"];
+    const row=[...tableBody.children].find(tr=>tr.querySelector(`[data-id="${CSS.escape(String(id))}"]`));
+    closeDetails();
+    const finish=()=>{allCompanies=allCompanies.filter(c=>c["#"]!==id);selectedIds.delete(id);refreshData();updateBulkBar();showToast("Company deleted")};
+    if(row){row.classList.add("row-removing");setTimeout(finish,260)}else finish();
+};
+
+// ================= MAIL OUTREACH WORKFLOW =================
+const mailModal=$("mailModal"),mailOverlay=$("mailOverlay"),mailContext=$("mailContext"),mailTemplateType=$("mailTemplateType"),mailCampaignStage=$("mailCampaignStage"),mailTo=$("mailTo"),mailSubject=$("mailSubject"),mailBody=$("mailBody");
+function stageLabel(stage){return CAMPAIGN_STAGES.find(item=>item.id===stage)?.label||stage}
+function populateCampaignStageSelectors(){
+    const options=CAMPAIGN_STAGES.map(({id,label})=>`<option value="${id}">${label}</option>`).join("");
+    [mailCampaignStage,$("templateCampaignStage")].forEach(select=>{if(select)select.innerHTML=options});
+}
+populateCampaignStageSelectors();
+function openMailPreview(c,queue=null,index=-1){
+    if(!primaryEmail(c)){showToast("No email available for this company");return}
+    const templateType=templateTypeFor(c);
+    if(!templateType){showToast("Set exactly one of Manufacturer or Distributor to Yes before mailing");return}
+    mailingCompany=c;
+    if(queue){mailingQueue=queue;mailingQueueIndex=index}
+    const m=normalizeBoolean(c["Manufacturer"])==="yes",d=normalizeBoolean(c["Distributor"])==="yes";
+    $("senderDisplay").textContent=approvedSender?`FROM CHECK: ${approvedSender}`:"Sender not configured — set it in Mail Templates";
+    mailContext.innerHTML=`<strong>${escapeHtml(c["Company Name"])}</strong><span>${m?"MANUFACTURER":""}${m&&d?" + ":""}${d?"DISTRIBUTOR":""}</span><span>${escapeHtml(primaryName(c)||"CONTACT NAME MISSING")}</span><span>${stageLabel(mailingStage).toUpperCase()}: ${stageStatus(c)==="sent"?"ALREADY SENT":"NOT SENT"}</span>`;
+    mailTemplateType.value=templateType;
+    mailCampaignStage.value=mailingStage;
+    renderPreparedTemplate();
+    mailModal.classList.add("open");mailOverlay.classList.add("show");
+}
+function renderPreparedTemplate(){
+    if(!mailingCompany)return;
+    const templateType=templateTypeFor(mailingCompany);
+    const selectedUpload=uploadedMailTemplates.find(item=>item.id===$("uploadedTemplateSelect")?.value);
+    const t=selectedUpload||mailTemplates[templateType]?.[mailingStage]||DEFAULT_TEMPLATES[templateType]?.[mailingStage];
+    mailTemplateType.value=templateType;
+    mailCampaignStage.value=mailingStage;
+    mailTo.value=primaryEmail(mailingCompany);
+    mailSubject.value=fillTemplate(t.subject,mailingCompany);
+    mailBody.value=fillTemplate(t.body,mailingCompany);
+}
+function closeMailPreview(){mailModal.classList.remove("open");mailOverlay.classList.remove("show")}
+$("closeMailModal").onclick=closeMailPreview;mailOverlay.onclick=closeMailPreview;
+mailCampaignStage.onchange=()=>{mailingStage=mailCampaignStage.value;renderPreparedTemplate();if(mailingCompany){const status=mailContext.querySelector("span:last-child");if(status)status.textContent=`${stageLabel(mailingStage).toUpperCase()}: ${stageStatus(mailingCompany)==="sent"?"ALREADY SENT":"NOT SENT"}`}};
+$("mailCompany").onclick=()=>selectedCompany&&openMailPreview(selectedCompany);
+$("copyPreparedMail").onclick=async()=>{await navigator.clipboard.writeText(`Subject: ${mailSubject.value}\n\n${mailBody.value}`);showToast("Prepared message copied")};
+$("openMailComposer").onclick=()=>{
+    if(!validEmail(mailTo.value.trim())){showToast("Check the recipient email");return}
+    if(!approvedSender){showToast("Set the approved company sender in Mail Templates first");return}
+    const url=`mailto:${encodeURIComponent(mailTo.value.trim())}?cc=${encodeURIComponent("suhaas.sastry@idamtat.in")}&subject=${encodeURIComponent(mailSubject.value)}&body=${encodeURIComponent(mailBody.value)}`;
+    window.location.href=url;
+};
+$("openGmailComposer").onclick=()=>{
+    if(!validEmail(mailTo.value.trim())){showToast("Check the recipient email");return}
+    const params=new URLSearchParams({view:"cm",fs:"1",to:mailTo.value.trim(),su:mailSubject.value,body:mailBody.value,cc:"suhaas.sastry@idamtat.in"});
+    const win=window.open(`https://mail.google.com/mail/?${params.toString()}`,"_blank","noopener,noreferrer");
+    if(!win)showToast("Allow pop-ups to open Gmail");
+};
+
+$("markNotSent").onclick=()=>{
+    if(!mailingCompany)return;
+    if(mailState[String(mailingCompany["#"])])delete mailState[String(mailingCompany["#"])][mailingStage];
+    saveMailState();renderTable();
+    mailContext.querySelector("span:last-child").textContent=`${stageLabel(mailingStage).toUpperCase()}: NOT SENT`;
+    showToast("Marked as not sent");
+};
+
+$("markSentNext").onclick=()=>{
+    if(!mailingCompany)return;
+    const companyId=String(mailingCompany["#"]);
+    mailState[companyId]??={};
+    mailState[companyId][mailingStage]={status:"sent",sentAt:new Date().toISOString()};
+    saveMailState();showToast("Marked as sent");renderTable();
+    if(mailingQueue.length){
+        let next=mailingQueueIndex+1;
+        while(next<mailingQueue.length&&stageStatus(mailingQueue[next],mailingStage)==="sent")next++;
+        if(next<mailingQueue.length){mailingQueueIndex=next;openMailPreview(mailingQueue[next],mailingQueue,next);return}
+        showToast("Mailing queue completed");
+    }
+    closeMailPreview();
+};
+$("startMailingBtn").onclick=()=>{
+    mailingStage="day1"; // Preserve the existing Start Mailing behaviour as the Day 1 campaign.
+    const queue=filteredCompanies.filter(company=>isReadyToMail(company,mailingStage));
+    if(!queue.length){showToast("No ready-to-mail companies in the current view");return}
+    mailingQueue=queue;mailingQueueIndex=0;openMailPreview(queue[0],queue,0);
+};
+
+// Template manager
+const templateModal=$("templateModal"),templateOverlay=$("templateOverlay"),templateCampaignStage=$("templateCampaignStage"),templateSubject=$("templateSubject"),templateBody=$("templateBody"),senderEmail=$("senderEmail");
+let editingTemplate="manufacturer";
+let editingStage="day1";
+function loadTemplateEditor(type,stage=editingStage){
+    editingTemplate=type;
+    editingStage=stage;
+    document.querySelectorAll(".template-tab").forEach(b=>b.classList.toggle("active",b.dataset.templateTab===type));
+    templateCampaignStage.value=stage;
+    const t=mailTemplates[type]?.[stage]||DEFAULT_TEMPLATES[type]?.[stage];templateSubject.value=t.subject;templateBody.value=t.body;
+}
+function renderUploadedTemplateOptions(selectedId=""){
+    const select=$("uploadedTemplateSelect");
+    select.innerHTML='<option value="">Choose an uploaded template</option>'+uploadedMailTemplates.map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join("");
+    select.value=selectedId;
+}
+renderUploadedTemplateOptions();
+$("uploadedTemplateSelect").onchange=()=>{
+    const template=uploadedMailTemplates.find(item=>item.id===$("uploadedTemplateSelect").value);
+    if(!template)return;
+    templateSubject.value=template.subject;templateBody.value=template.body;
+    if(mailingCompany){mailSubject.value=fillTemplate(template.subject,mailingCompany);mailBody.value=fillTemplate(template.body,mailingCompany)}
+    showToast(`Loaded ${template.name}`);
+};
+$("uploadMailTemplate").onchange=async(event)=>{
+    const file=event.target.files?.[0];if(!file)return;
+    if(file.size>1024*1024){showToast("Template files must be under 1 MB");event.target.value="";return}
+    let content=await file.text();
+    let subject="";
+    const emlSubject=content.match(/^Subject:\s*(.*)$/im);
+    if(emlSubject)subject=emlSubject[1].trim();
+    if(file.name.toLowerCase().endsWith(".eml")){
+        content=content.replace(/^Subject:.*(?:\r?\n[ \t].*)*\r?\n/im,"");
+        content=content.replace(/^(?:From|To|Cc|Bcc|Date|Message-ID|MIME-Version|Content-Type|Content-Transfer-Encoding):.*(?:\r?\n[ \t].*)*\r?\n/gim,"");
+        content=content.replace(/^\r?\n/,"");
+        if(/Content-Transfer-Encoding:\s*base64/i.test(await file.text())){showToast("This .eml uses encoded content; please upload a .txt or .html template");event.target.value="";return}
+    }
+    if(!subject){const match=content.match(/^Subject:\s*(.*)\r?\n/i);if(match){subject=match[1].trim();content=content.slice(match[0].length)}}
+    const template={id:`upload-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,name:file.name,subject,body:content.trim()};
+    uploadedMailTemplates.push(template);
+    localStorage.setItem(UPLOADED_MAIL_TEMPLATES_KEY,JSON.stringify(uploadedMailTemplates));
+    renderUploadedTemplateOptions(template.id);templateSubject.value=template.subject;templateBody.value=template.body;
+    if(mailingCompany){mailSubject.value=fillTemplate(template.subject,mailingCompany);mailBody.value=fillTemplate(template.body,mailingCompany)}
+    event.target.value="";showToast("Mail template uploaded and loaded");
+};
+$("templateManagerBtn").onclick=()=>{senderEmail.value=approvedSender;loadTemplateEditor("manufacturer","day1");templateModal.classList.add("open");templateOverlay.classList.add("show")};
+function closeTemplateManager(){templateModal.classList.remove("open");templateOverlay.classList.remove("show")}
+$("closeTemplateModal").onclick=closeTemplateManager;templateOverlay.onclick=closeTemplateManager;
+document.querySelectorAll(".template-tab").forEach(b=>b.onclick=()=>loadTemplateEditor(b.dataset.templateTab,editingStage));
+templateCampaignStage.onchange=()=>loadTemplateEditor(editingTemplate,templateCampaignStage.value);
+$("saveTemplate").onclick=()=>{
+    const sender=senderEmail.value.trim();
+    if(sender&&!validEmail(sender)){showToast("Enter a valid approved sender email");return}
+    approvedSender=sender;localStorage.setItem(MAIL_SENDER_KEY,approvedSender);
+    mailTemplates[editingTemplate][editingStage]={subject:templateSubject.value,body:templateBody.value};
+    saveMailTemplates();showToast(`${editingTemplate==="manufacturer"?"Manufacturer":"Distributor"} ${stageLabel(editingStage)} template and sender setting saved`);
+};
+
+const filterToggle=$("filterToggle"),filterOverlay=$("filterOverlay"),closeFiltersBtn=$("closeFilters"),directoryLayout=document.querySelector(".layout");
+function setFiltersOpen(open){document.body.classList.toggle("filters-open",open);directoryLayout?.classList.toggle("filters-open",open);filterToggle?.setAttribute("aria-expanded",String(open));filterOverlay?.setAttribute("aria-hidden",String(!open))}
+function closeFilters(){setFiltersOpen(false)}
+filterToggle?.addEventListener("click",()=>setFiltersOpen(!document.body.classList.contains("filters-open")));
+filterOverlay?.addEventListener("click",closeFilters);
+closeFiltersBtn?.addEventListener("click",closeFilters);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeDetails();closeAddModal();closeMailPreview();closeTemplateManager();closeFilters()}});
+function showToast(message){toast.textContent=message;toast.classList.add("show");clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>toast.classList.remove("show"),2500)}
+function refreshData(){saveCompanies();calculateKPIs();populateVerticalFilter();applyFilters()}
+
+let dataSyncedAt=null;
+function updateDataFreshness(){
+    const label=$("dataFreshness");
+    if(!label)return;
+    if(!dataSyncedAt){label.textContent="Syncing data…";return}
+    const seconds=Math.floor((Date.now()-dataSyncedAt)/1000);
+    label.textContent=seconds<10?"Synced just now":seconds<60?`Synced ${seconds}s ago`:`Synced ${Math.floor(seconds/60)}m ago`;
+}
+function markDataFresh(){dataSyncedAt=Date.now();updateDataFreshness()}
+function addNotification(message){
+    const list=$("notificationList"),dot=$("notificationDot");
+    if(list)list.textContent=message;
+    if(dot)dot.hidden=false;
+}
+const notificationBtn=$("notificationBtn"),notificationMenu=$("notificationMenu"),profileMenuBtn=$("profileMenuBtn"),profileDropdown=$("profileDropdown"),directoryHeader=document.querySelector("header");
+notificationBtn?.addEventListener("click",event=>{event.stopPropagation();const open=!notificationMenu.classList.contains("open");notificationMenu.classList.toggle("open",open);profileDropdown?.classList.remove("open");directoryHeader?.classList.toggle("notification-open",open);directoryHeader?.classList.remove("profile-open");notificationBtn.setAttribute("aria-expanded",String(open));profileMenuBtn?.setAttribute("aria-expanded","false");if(open)$("notificationDot").hidden=true;});
+profileMenuBtn?.addEventListener("click",event=>{event.stopPropagation();const open=!profileDropdown.classList.contains("open");profileDropdown.classList.toggle("open",open);notificationMenu?.classList.remove("open");directoryHeader?.classList.toggle("profile-open",open);directoryHeader?.classList.remove("notification-open");profileMenuBtn.setAttribute("aria-expanded",String(open));notificationBtn?.setAttribute("aria-expanded","false");});
+document.addEventListener("click",()=>{notificationMenu?.classList.remove("open");profileDropdown?.classList.remove("open");directoryHeader?.classList.remove("profile-open","notification-open");notificationBtn?.setAttribute("aria-expanded","false");profileMenuBtn?.setAttribute("aria-expanded","false");});
+$("profileOption")?.addEventListener("click",()=>showToast(`Signed in as ${currentUser?.name||currentUser?.username||"user"}`));
+$("refreshDirectory")?.addEventListener("click",async()=>{
+    const button=$("refreshDirectory"); button.classList.add("is-loading");
+    try{await initializeApplication();showToast("Directory refreshed")}
+    finally{button.classList.remove("is-loading")}
+});
+setInterval(updateDataFreshness,10000);
+
+async function initializeApplication(){
+    try{
+        const me=await fetch("/api/me");
+        if(!me.ok){location.replace("login-new.html");return}
+        currentUser=(await me.json()).user;
+        $("currentUserLabel").textContent=`${currentUser.name} // ${currentUser.role.toUpperCase()}`;
+        document.querySelectorAll("[data-admin-only]").forEach(el=>el.hidden=currentUser.role!=="admin");
+        const data=await fetch(`/api/companies${currentUser.role === 'admin' ? '?view=all' : '?view=assigned&assignedUserId=' + encodeURIComponent(currentUser.id)}`);
+        if(!data.ok)throw Error("Unable to load authorized companies");
+        allCompanies=(await data.json()).companies;
+        nextId=Math.max(0,...allCompanies.map(c=>Number(c["#"])||0))+1;
+        const notificationResponse=await fetch("/api/notifications");
+        if(notificationResponse.ok){const {notifications=[]}=await notificationResponse.json();if(notifications[0])addNotification(notifications[0].message);else if(currentUser.role==="user"&&allCompanies.length)addNotification(`You currently have ${allCompanies.length} companies assigned to you.`)}
+        const name=currentUser.name||currentUser.username||"SourceBuddy";
+        $("headerUserName").textContent=name;
+        $("headerUserRole").textContent=(currentUser.role||"user").toUpperCase();
+        $("profileMenuName").textContent=name;
+        $("profileMenuRole").textContent=(currentUser.role||"user").toUpperCase();
+        $("userInitials").textContent=name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase()||"SB";
+        markDataFresh();
+        calculateKPIs();populateVerticalFilter();applyFilters();
+    }catch(err){console.error(err);location.replace("login-new.html")}
+}
+$("logoutBtn").onclick=async()=>{await fetch("/api/logout",{method:"POST", credentials:'same-origin'});history.replaceState(null,'','login-new.html');location.replace("login-new.html")};
+window.addEventListener('pageshow', event => { if (event.persisted) initializeApplication(); });
+initializeApplication();

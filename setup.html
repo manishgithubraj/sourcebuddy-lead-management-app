@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SourceBuddy // Initial Setup</title>
+<link rel="stylesheet" href="style.css">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+<style>
+body{
+  min-height:100vh;
+  overflow:auto;
+  padding:32px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+
+.setup{
+  width:min(940px,100%);
+  margin:auto;
+  padding:38px;
+  border-radius:var(--radius-lg);
+  background:color-mix(in srgb, var(--deck) 87%, transparent);
+  backdrop-filter:blur(20px) saturate(135%);
+  -webkit-backdrop-filter:blur(20px) saturate(135%);
+  border:1px solid var(--border);
+  box-shadow:var(--shadow);
+  opacity:0;
+  animation:setupIn .5s cubic-bezier(.2,.8,.2,1) forwards;
+}
+
+@keyframes setupIn{ from{ opacity:0; transform:translateY(16px) scale(.98); } to{ opacity:1; transform:none; } }
+
+h1{ font-size:42px; color:var(--cyan); }
+.setup > p{ color:var(--muted); margin:8px 0 24px; }
+
+.admins{ display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+
+.admin{
+  background:color-mix(in srgb, var(--deck-2) 88%, transparent);
+  padding:20px;
+  border-radius:12px;
+  border:1px solid var(--border);
+  transition:border-color .2s ease, box-shadow .2s ease;
+}
+.admin:hover{ border-color:color-mix(in srgb, var(--cyan) 30%, var(--border)); box-shadow:0 10px 24px rgba(0,0,0,.18); }
+
+label{ display:block; font-family:'DM Mono'; font-size:11px; letter-spacing:.08em; color:var(--amber); margin-top:14px; }
+
+.field{ position:relative; }
+input{
+  display:block; width:100%; margin-top:6px; padding:11px 12px;
+  background:var(--void); color:var(--text); border:1px solid var(--border);
+  border-radius:9px; outline:none;
+}
+input.pw-input{ padding-right:40px; }
+input:focus{ border-color:var(--cyan); box-shadow:0 0 0 3px color-mix(in srgb, var(--cyan) 15%, transparent); }
+input.valid{ border-color:var(--ops-green); }
+input.invalid{ border-color:var(--alert-red); }
+
+.field-toggle{
+  position:absolute; right:6px; top:calc(50% + 3px); transform:translateY(-50%);
+  width:28px; height:28px; border-radius:8px;
+  display:grid; place-items:center;
+  background:transparent; border:0; color:var(--muted); cursor:pointer; font-size:12px;
+}
+.field-toggle:hover{ color:var(--cyan); background:color-mix(in srgb, var(--cyan) 10%, transparent); }
+
+button{ margin-top:24px; padding:13px 22px; }
+button:hover{ transform:translateY(-2px); }
+button:active{ transform:translateY(0) scale(.98); }
+button:disabled::after{
+  content:""; display:inline-block; width:.85em; height:.85em; margin-left:.6em;
+  border:2px solid currentColor; border-right-color:transparent; border-radius:50%;
+  animation:sb-spin .68s linear infinite; vertical-align:-.15em;
+}
+@keyframes sb-spin{ to{ transform:rotate(360deg); } }
+
+.error{ display:inline-block; color:var(--alert-red); margin-left:15px; min-height:18px; }
+.error:not(:empty){ animation:shake .4s; }
+@keyframes shake{ 25%{ transform:translateX(-6px); } 75%{ transform:translateX(6px); } }
+
+@media(max-width:700px){
+  .admins{ grid-template-columns:1fr; }
+  .setup{ padding:26px; }
+  h1{ font-size:34px; }
+  button[type="submit"]{ width:100%; margin-top:20px; }
+}
+</style>
+</head>
+<body>
+<main class="setup bracket">
+  <span class="eyebrow">SOURCEBUDDY // INITIALIZATION</span>
+  <h1>First-Time Setup</h1>
+  <p>Create the first administrator. A second admin is optional and can be created later from the Admin Dashboard.</p>
+  <form id="form" novalidate>
+    <div class="admins">
+      <section class="admin">
+        <span class="eyebrow">ADMIN 01 // REQUIRED</span>
+        <label>NAME<input name="name" required></label>
+        <label>USERNAME<input name="username" required></label>
+        <label>PASSWORD (8+ CHARACTERS)
+          <div class="field">
+            <input class="pw-input" name="password" type="password" minlength="8" required>
+            <button type="button" class="field-toggle pw-toggle" aria-label="Show password"><i class="fa-solid fa-eye"></i></button>
+          </div>
+        </label>
+      </section>
+      <section class="admin">
+        <span class="eyebrow">ADMIN 02 // OPTIONAL</span>
+        <label>NAME<input name="name"></label>
+        <label>USERNAME<input name="username"></label>
+        <label>PASSWORD
+          <div class="field">
+            <input class="pw-input" name="password" type="password" minlength="8">
+            <button type="button" class="field-toggle pw-toggle" aria-label="Show password"><i class="fa-solid fa-eye"></i></button>
+          </div>
+        </label>
+      </section>
+    </div>
+    <button class="btn-primary" type="submit">Complete Secure Setup</button>
+    <span class="error" id="error"></span>
+  </form>
+</main>
+<script>
+const form = document.getElementById('form'),
+      error = document.getElementById('error');
+
+document.querySelectorAll('.pw-toggle').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const input = btn.previousElementSibling;
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    btn.innerHTML = showing ? '<i class="fa-solid fa-eye"></i>' : '<i class="fa-solid fa-eye-slash"></i>';
+  });
+});
+
+form.querySelectorAll('input[required]').forEach(input => {
+  input.addEventListener('input', () => {
+    input.classList.remove('invalid');
+    input.classList.toggle('valid', input.value.trim().length >= (input.minLength > 0 ? input.minLength : 1));
+  });
+});
+
+async function check(){
+  try{
+    const d = await fetch('/api/setup-status').then(r => r.json());
+    if(!d.needsSetup) location.replace('login-new.html');
+  }catch{
+    error.textContent = 'Secure server is unavailable. Start it with: node server.js';
+  }
+}
+check();
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  error.textContent = '';
+  const admins = [...form.querySelectorAll('.admin')].map(section =>
+    Object.fromEntries([...section.querySelectorAll('input')].map(input => [input.name, input.value.trim()]))
+  );
+  if(admins[1].username || admins[1].password || admins[1].name){
+    if(!admins[1].username || !admins[1].password || !admins[1].name){
+      error.textContent = 'Complete all second-admin fields or leave them blank.';
+      return;
+    }
+  } else admins.pop();
+  try{
+    const r = await fetch('/api/setup', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ admins })
+    }), d = await r.json();
+    if(!r.ok){ error.textContent = d.error; return; }
+    location.replace('login-new.html');
+  }catch{
+    error.textContent = 'Unable to reach the secure server. Confirm http://localhost:3000 is open.';
+  }
+};
+</script>
+</body>
+</html>

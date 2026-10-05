@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SourceBuddy // Admin Dashboard</title>
+  <link rel="stylesheet" href="style.css?v=notification-layout-v9">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+  <style>
+    body {
+      overflow: auto;
+      min-height: 100vh;
+    }
+
+    .admin-shell {
+      position: relative;
+      width: min(1500px, calc(100% - 48px));
+      margin: 24px auto 32px;
+      opacity: 0;
+      animation: shellIn .5s cubic-bezier(.2,.8,.2,1) forwards;
+    }
+
+    @keyframes shellIn {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .admin-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
+      min-height: 104px;
+      margin-bottom: 24px;
+      padding: 18px 24px;
+      border: 1px solid color-mix(in srgb, var(--cyan) 18%, var(--border));
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--deck) 88%, transparent);
+      box-shadow: 0 14px 32px rgba(1, 9, 19, .22);
+      box-sizing: border-box;
+    }
+
+    .admin-head-actions {
+      display: flex;
+      flex: 0 0 auto;
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+      gap: 12px;
+    }
+
+    .admin-head h1 {
+      margin: 4px 0 2px;
+      color: var(--cyan);
+      font-size: 42px;
+      font-weight: 800;
+      letter-spacing: .025em;
+      line-height: 1;
+      text-transform: none;
+    }
+
+    .admin-head p {
+      color: var(--muted);
+      font-size: 14px;
+      margin: 0;
+    }
+
+    .admin-head .eyebrow {
+      display: block;
+      font-size: 9px;
+      letter-spacing: .14em;
+      transform: translateY(-2px);
+    }
+
+    .header-directory,
+    .header-signout {
+      align-items: center;
+      display: inline-flex;
+      justify-content: center;
+      gap: 9px;
+      height: 48px;
+      border-radius: 10px;
+      box-sizing: border-box;
+      font: 700 12px 'Space Grotesk', sans-serif;
+      letter-spacing: .02em;
+      text-decoration: none;
+      transition: transform .18s ease, background .18s ease, border-color .18s ease, box-shadow .18s ease;
+    }
+
+    .header-directory {
+      width: 180px;
+      border: 1px solid var(--cyan);
+      background: transparent;
+      color: var(--text);
+    }
+
+    .header-directory:hover {
+      background: var(--deck-3);
+      border-color: var(--cyan);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--cyan) 28%, transparent);
+      color: var(--text);
+      transform: translateY(-1px);
+    }
+
+    .header-signout {
+      position: static !important;
+      right: auto !important;
+      bottom: auto !important;
+      width: 150px !important;
+      min-width: 150px !important;
+      border: 1px solid var(--border);
+      background: var(--deck-2);
+      color: var(--text);
+    }
+
+    .header-signout:hover {
+      background: var(--deck-3);
+      border-color: color-mix(in srgb, var(--text) 25%, var(--border));
+      color: var(--text);
+      transform: translateY(-1px);
+    }
+
+    .access-card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .access-card-header .header-directory {
+      flex: 0 0 auto;
+    }
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 24px;
+    }
+
+    .card {
+      background: color-mix(in srgb, var(--deck) 95%, transparent);
+      border: 1px solid color-mix(in srgb, var(--cyan) 12%, var(--border));
+      border-radius: 12px;
+      box-shadow: 0 16px 36px rgba(1, 9, 19, .24);
+      padding: 24px;
+      transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+      opacity: 0;
+      animation: cardIn .5s cubic-bezier(.2,.8,.2,1) forwards;
+    }
+
+    .admin-grid > .card:nth-child(2) { animation-delay: .1s; }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in srgb, var(--cyan) 28%, var(--border));
+      box-shadow: 0 20px 42px rgba(1, 9, 19, .32);
+    }
+
+    .card h2 {
+      font-size: 25px;
+      color: var(--text);
+      margin: 6px 0 0;
+    }
+
+    label {
+      display: block;
+      font: 11px 'DM Mono';
+      letter-spacing: .1em;
+      color: var(--amber);
+      margin-top: 16px;
+    }
+
+    input,
+    select {
+      width: 100%;
+      box-sizing: border-box;
+      height: 48px;
+      margin-top: 8px;
+      background: var(--void);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 14px 16px;
+    }
+
+    input:focus,
+    select:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 8px color-mix(in srgb, var(--cyan) 25%, transparent);
+    }
+
+    input.valid, select.valid { border-color: var(--ops-green); }
+    input.invalid, select.invalid { border-color: var(--alert-red); box-shadow: 0 0 8px color-mix(in srgb, var(--alert-red) 25%, transparent); }
+
+    .notice {
+      min-height: 20px;
+      color: var(--alert-red);
+      margin-top: 16px;
+      font-size: 13px;
+    }
+
+    .user-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 16px;
+      align-items: center;
+      border-top: 1px solid var(--border);
+      padding: 16px 0;
+      transition: background .18s ease;
+      border-radius: 8px;
+    }
+    .user-row:hover { background: color-mix(in srgb, var(--cyan) 4%, transparent); }
+
+    .user-row small {
+      display: block;
+      color: var(--muted);
+      font-family: 'DM Mono';
+      overflow-wrap: anywhere;
+    }
+
+    .user-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 12px;
+    }
+
+    .user-actions button {
+      width: 140px;
+      height: 42px;
+      white-space: nowrap;
+      box-sizing: border-box;
+      justify-content: center;
+    }
+
+    .user-actions .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      color: var(--text);
+      border-color: color-mix(in srgb, var(--cyan) 24%, var(--border));
+      background: var(--deck-2);
+    }
+
+    .user-actions .danger {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid var(--alert-red);
+      border-radius: 8px;
+      background: transparent;
+      color: var(--alert-red);
+      font: 700 12px 'Space Grotesk', sans-serif;
+      cursor: pointer;
+      transition: background .18s ease, color .18s ease, transform .18s ease;
+    }
+
+    .user-actions .danger:hover {
+      background: color-mix(in srgb, var(--alert-red) 12%, transparent);
+      color: var(--text);
+      transform: translateY(-1px);
+    }
+
+    .company-list {
+      max-height: 280px;
+      overflow: auto;
+      background: var(--void);
+      border: 1px solid var(--border);
+      padding: 9px;
+      margin-top: 10px;
+    }
+
+    .company-list label {
+      font: 13px 'Space Grotesk';
+      letter-spacing: 0;
+      color: var(--text);
+      margin: 6px;
+      display: flex;
+      gap: 9px;
+      align-items: center;
+    }
+
+    .company-list input {
+      width: auto;
+      margin: 0;
+    }
+
+    .assignment-actions {
+      display: flex;
+      gap: 16px;
+      align-items: end;
+      flex-wrap: wrap;
+    }
+
+    .assignment-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .assignment-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .assignment-overview {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .overview-card {
+      min-height: 92px;
+      padding: 14px;
+      border: 1px solid color-mix(in srgb, var(--cyan) 14%, var(--border));
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--deck) 90%, transparent);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+
+    .overview-card:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in srgb, var(--cyan) 40%, var(--border));
+      box-shadow: 0 10px 26px rgba(0,0,0,.22), 0 0 22px color-mix(in srgb, var(--cyan) 14%, transparent);
+    }
+
+    .overview-card span {
+      color: var(--muted);
+      font: 11px 'DM Mono';
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .overview-card strong {
+      font-size: 24px;
+      color: var(--cyan);
+      line-height: 1;
+      transition: color .2s ease;
+    }
+
+    .overview-card-wide { grid-column: span 1; }
+
+    .overview-users {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 96px;
+      overflow: auto;
+    }
+
+    .overview-user-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font: 12px 'Space Grotesk', sans-serif;
+      color: var(--text);
+    }
+
+    .overview-user-row strong { font-size: 12px; color: var(--amber); }
+
+    .assignment-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .assignment-filters label,
+    .assignment-actions label {
+      min-width: 140px;
+      margin-top: 0;
+    }
+
+    .selection-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .selection-actions .btn-ghost {
+      min-width: 140px;
+      height: 42px;
+      border-color: color-mix(in srgb, var(--cyan) 24%, var(--border));
+      background: var(--deck-2);
+      color: var(--text);
+    }
+
+    .company-count {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 8px;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    #newUser .btn-primary,
+    #newAdmin .btn-primary {
+      width: 100%;
+      height: 52px;
+      margin-top: 20px;
+      border: 0;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--amber), color-mix(in srgb, var(--amber) 75%, #fff));
+      color: #1a1520;
+      font-weight: 700;
+      letter-spacing: .5px;
+      box-shadow: 0 8px 20px color-mix(in srgb, var(--amber) 30%, transparent);
+      transition: transform .2s ease, box-shadow .2s ease;
+    }
+
+    #newUser .btn-primary:hover,
+    #newAdmin .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px color-mix(in srgb, var(--amber) 40%, transparent);
+    }
+    #newUser .btn-primary:active,
+    #newAdmin .btn-primary:active { transform: translateY(0) scale(.98); }
+    #newUser .btn-primary:disabled::after,
+    #newAdmin .btn-primary:disabled::after {
+      content: ""; display: inline-block; width: .85em; height: .85em; margin-left: .6em;
+      border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+      animation: sb-spin .68s linear infinite; vertical-align: -.15em;
+    }
+
+    .confirm-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(2, 9, 18, .72);
+      backdrop-filter: blur(6px);
+      animation: sb-fade .2s ease;
+    }
+
+    .confirm-modal.hidden { display: none; }
+
+    .confirm-dialog {
+      width: min(430px, 100%);
+      border: 1px solid color-mix(in srgb, var(--cyan) 22%, var(--border));
+      border-radius: 12px;
+      background: var(--deck);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
+      padding: 26px;
+      animation: dialogIn .25s cubic-bezier(.2,.8,.2,1);
+    }
+
+    @keyframes dialogIn {
+      from { opacity: 0; transform: scale(.95) translateY(8px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .confirm-dialog h2 { margin: 6px 0 8px; }
+    .confirm-dialog p { margin: 0; color: var(--muted); line-height: 1.55; }
+    .confirm-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+    .confirm-actions button { min-width: 120px; height: 42px; border-radius: 8px; transition: transform .15s ease, background .15s ease; }
+    .confirm-delete { border: 1px solid var(--alert-red); background: var(--alert-red); color: #fff; font-weight: 700; cursor: pointer; }
+    .confirm-delete:hover { background: color-mix(in srgb, var(--alert-red) 82%, black); transform: translateY(-1px); }
+
+    /* ---- Off-canvas company assignment drawer ---- */
+    #assignment {
+      position: fixed;
+      top: 0; right: -600px;
+      width: min(560px, 94vw);
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--deck);
+      border-left: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      padding: 26px 26px 40px;
+      z-index: 210;
+      transition: right .32s cubic-bezier(.2,.8,.2,1);
+      box-sizing: border-box;
+    }
+    #assignment.open { right: 0; }
+    #assignment.hidden { display: block; right: -600px; }
+    #assignmentOverlay {
+      position: fixed; inset: 0; z-index: 205;
+      background: rgba(2,9,18,.62); backdrop-filter: blur(2px);
+      opacity: 0; pointer-events: none; transition: opacity .2s ease;
+    }
+    #assignmentOverlay.show { opacity: 1; pointer-events: all; }
+    .assignment-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    #closeAssignment {
+      width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0;
+      background: var(--deck-2); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+    }
+    #closeAssignment:hover { color: var(--alert-red); border-color: var(--alert-red); }
+    @media (max-width: 620px) {
+      #assignment { width: 100vw; }
+    }
+
+    @media (max-width: 900px) {
+      .admin-shell {
+        width: min(calc(100% - 32px), 1500px);
+        margin: 16px auto 24px;
+      }
+
+      .admin-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .user-row {
+        grid-template-columns: 1fr;
+      }
+
+      .user-actions {
+        justify-content: flex-start;
+      }
+
+      .admin-head {
+        align-items: flex-start;
+        flex-direction: column;
+        min-height: 0;
+        padding: 18px;
+      }
+
+      .admin-head-actions {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+      }
+
+      .header-directory,
+      .header-signout { width: auto; min-width: 150px; }
+
+      .assignment-actions {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .assignment-overview {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .assignment-actions .btn-primary {
+        align-self: flex-start;
+      }
+
+      .access-card-header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+    }
+
+    /* Control-deck refresh: denser information, softer surfaces, mobile-safe controls. */
+    .admin-shell { z-index:1; width:min(1540px, calc(100% - 40px)); }
+    .admin-head {
+      position:relative; overflow:hidden; min-height:116px; border-color:color-mix(in srgb, var(--cyan) 26%, var(--border));
+      background:linear-gradient(125deg, color-mix(in srgb, var(--deck) 94%, transparent), color-mix(in srgb, var(--deck-2) 73%, transparent));
+      box-shadow:var(--shadow), 0 0 32px color-mix(in srgb, var(--cyan) 6%, transparent);
+    }
+    .admin-head::after { content:""; position:absolute; right:-80px; bottom:-130px; width:310px; height:310px; border:1px solid color-mix(in srgb, var(--cyan) 22%, transparent); border-radius:50%; box-shadow:0 0 0 36px color-mix(in srgb, var(--cyan) 4%, transparent), 0 0 0 73px color-mix(in srgb, var(--cyan) 3%, transparent); pointer-events:none; }
+    .admin-head > * { position:relative; z-index:1; }
+    .card { border-radius:16px; background:linear-gradient(150deg, color-mix(in srgb, var(--deck) 96%, transparent), color-mix(in srgb, var(--deck-2) 62%, transparent)); box-shadow:var(--shadow); }
+    .card:hover { transform:translateY(-3px); box-shadow:var(--shadow), 0 0 28px color-mix(in srgb, var(--cyan) 8%, transparent); }
+    .card input, .card select { border-radius:10px; background:color-mix(in srgb, var(--void) 70%, var(--deck-2)); box-shadow:inset 0 1px 0 rgba(255,255,255,.035); }
+    .card input::placeholder { color:var(--muted-2); transition:opacity .18s ease, transform .18s ease; }
+    .card input:focus::placeholder { opacity:.42; transform:translateX(3px); }
+    .user-row { padding:17px 12px; margin:0 -12px; border-radius:12px; }
+    .user-row:hover { background:linear-gradient(90deg, color-mix(in srgb, var(--cyan) 8%, transparent), transparent); }
+    .overview-card { border-radius:13px; background:linear-gradient(145deg, color-mix(in srgb, var(--deck-2) 84%, transparent), color-mix(in srgb, var(--deck) 88%, transparent)); }
+    #assignment { background:linear-gradient(160deg, var(--deck), color-mix(in srgb, var(--deck-2) 60%, var(--deck))); }
+    #assignmentOverlay { background:color-mix(in srgb, var(--void) 72%, transparent); backdrop-filter:blur(5px) saturate(120%); }
+    @media (max-width:620px) {
+      .admin-shell { width:min(100% - 24px, 1540px); margin:12px auto 20px; }
+      .admin-head { padding:18px; align-items:flex-start; flex-direction:column; }
+      .admin-head h1 { font-size:34px; }
+      .admin-head-actions { width:100%; flex-wrap:wrap; }
+      .header-directory, .header-signout { flex:1 1 145px; }
+      .card { padding:18px; }
+      .user-actions, .user-actions button, .selection-actions .btn-ghost { width:100%; }
+      .assignment-overview { grid-template-columns:1fr 1fr; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="admin-shell">
+
+    <header class="admin-head">
+      <div>
+        <span class="eyebrow">SOURCEBUDDY // CONTROL DECK</span>
+        <h1>Admin Dashboard</h1>
+        <p id="identity">Validating secure session…</p>
+      </div>
+      <div class="admin-head-actions">
+        <button class="header-signout" id="logout"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> Sign out</button>
+      </div>
+    </header>
+
+    <main class="admin-grid">
+
+      <!-- ===================== USER PROVISIONING ===================== -->
+      <section class="card bracket">
+        <span class="eyebrow">USER PROVISIONING</span>
+        <h2>Create User</h2>
+
+        <form id="newUser">
+          <label>NAME
+            <input name="name" required>
+          </label>
+          <label>USERNAME
+            <input name="username" required>
+          </label>
+          <label>TEMPORARY PASSWORD
+            <input name="password" type="password" minlength="8" required>
+          </label>
+          <button class="btn-primary">Create User</button>
+        </form>
+        <p class="notice" id="createError"></p>
+
+        <hr style="border-color:var(--border);margin:32px 0">
+
+        <span class="eyebrow">ADMIN CAPACITY</span>
+        <h2>Second Administrator</h2>
+        <p id="adminNote" style="color:var(--muted);font-size:13px;margin-top:6px"></p>
+
+        <form id="newAdmin">
+          <label>NAME
+            <input name="name">
+          </label>
+          <label>USERNAME
+            <input name="username">
+          </label>
+          <label>PASSWORD
+            <input name="password" type="password" minlength="8">
+          </label>
+          <button class="btn-primary">Create Admin</button>
+        </form>
+        <p class="notice" id="adminError"></p>
+      </section>
+
+      <!-- ===================== ACCESS CONTROL ===================== -->
+      <section class="card bracket">
+        <div class="access-card-header">
+          <div>
+            <span class="eyebrow">ACCESS CONTROL</span>
+            <h2>Manage Users &amp; Company Access</h2>
+          </div>
+          <a href="index.html" class="header-directory"><i class="fa-regular fa-folder-open" aria-hidden="true"></i> Open Directory</a>
+        </div>
+        <p style="color:var(--muted);margin:5px 0 16px">
+          Assignments are enforced by the server for every company request.
+        </p>
+
+        <div id="users"></div>
+
+        <section id="assignment" class="hidden">
+          <div class="assignment-drawer-head">
+            <div>
+              <span class="eyebrow">MANAGE COMPANY ACCESS</span>
+              <h2 id="assignmentTitle">Select a user</h2>
+            </div>
+            <button id="closeAssignment" type="button" aria-label="Close panel"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+
+          <div class="assignment-toolbar">
+          <div class="assignment-overview" id="assignmentOverview">
+            <div class="overview-card"><span>Total</span><strong id="overviewTotal">0</strong></div>
+            <div class="overview-card"><span>Assigned</span><strong id="overviewAssigned">0</strong></div>
+            <div class="overview-card"><span>Unassigned</span><strong id="overviewUnassigned">0</strong></div>
+            <div class="overview-card overview-card-wide"><span>User-wise</span><div id="overviewUsers" class="overview-users"></div></div>
+          </div>
+
+          <div class="assignment-actions">
+              <label style="flex:1;min-width:240px">SEARCH COMPANIES
+                <input id="companySearch" placeholder="Company name…">
+              </label>
+              <label style="min-width:160px">ASSIGN TO
+                <select id="assignmentTargetUser">
+                  <option value="">Select user</option>
+                </select>
+              </label>
+              <label style="min-width:150px">SHOW
+                <select id="companyViewSize">
+                  <option value="25">25 per view</option>
+                  <option value="50" selected>50 per view</option>
+                  <option value="100">100 per view</option>
+                  <option value="250">250 per view</option>
+                  <option value="500">500 per view</option>
+                  <option value="999999">All</option>
+                </select>
+              </label>
+              <button class="btn-primary" id="saveAccess">Save assignments</button>
+            </div>
+
+            <div class="assignment-filters">
+              <label style="min-width:150px">MANUFACTURER
+                <select id="manufacturerFilter">
+                  <option value="all">All</option>
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </label>
+              <label style="min-width:150px">DISTRIBUTOR
+                <select id="distributorFilter">
+                  <option value="all">All</option>
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </label>
+              <label style="min-width:150px">SOURCE BUDDY
+                <select id="sourceBuddyFilter">
+                  <option value="all">All</option>
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </label>
+              <label style="min-width:150px">EMAIL AVAILABILITY
+                <select id="emailAvailabilityFilter">
+                  <option value="all">All</option>
+                  <option value="has-email">Has email</option>
+                  <option value="no-email">No email</option>
+                </select>
+              </label>
+              <label style="min-width:150px">ASSIGNMENT STATUS
+                <select id="assignmentStatusFilter">
+                  <option value="all">All</option>
+                  <option value="assigned">Assigned</option>
+                  <option value="unassigned">Unassigned</option>
+                </select>
+              </label>
+              <label style="min-width:180px">ASSIGNED USER
+                <select id="assignmentUserFilter">
+                  <option value="all">All users</option>
+                </select>
+              </label>
+              <label style="min-width:180px">ASSIGNMENT VIEW
+                <select id="assignmentViewFilter">
+                  <option value="available">Available Companies</option>
+                  <option value="assigned">Assigned to Selected User</option>
+                  <option value="all">All Companies</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="selection-actions">
+              <button class="btn-ghost" type="button" id="selectVisible">Select visible</button>
+              <button class="btn-ghost" type="button" id="clearVisible">Clear visible</button>
+            </div>
+          </div>
+
+          <div class="company-count" id="companyCount">0 companies</div>
+          <div class="company-list" id="companies"></div>
+          <p class="notice" id="assignError"></p>
+        </section>
+      </section>
+
+    </main>
+  </div>
+
+  <div id="assignmentOverlay"></div>
+  <div id="toast"></div>
+
+  <div id="deleteModal" class="confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="deleteTitle" aria-describedby="deleteMessage">
+    <div class="confirm-dialog bracket">
+      <span class="eyebrow">USER MANAGEMENT</span>
+      <h2 id="deleteTitle">Delete user?</h2>
+      <p id="deleteMessage">This user will lose access to all assigned companies. This action cannot be undone.</p>
+      <div class="confirm-actions">
+        <button class="btn-ghost" id="cancelDelete" type="button">Cancel</button>
+        <button class="confirm-delete" id="confirmDelete" type="button"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete user</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------------------------------------------------------------
+    // State
+    // ---------------------------------------------------------------
+    let me, users = [], companies = [], selected = null, pendingDeletion = null;
+
+    function renderAssignmentOverview() {
+      const total = companies.length;
+      const assigned = companies.filter(company => users.some(user => user.role === 'user' && user.id === company.assigned_user_id)).length;
+      const unassigned = total - assigned;
+      $('overviewTotal').textContent = total;
+      $('overviewAssigned').textContent = assigned;
+      $('overviewUnassigned').textContent = unassigned;
+      const rows = users.filter(user => user.role === 'user').map(user => {
+        const count = companies.filter(company => company.assigned_user_id === user.id).length;
+        return `<div class="overview-user-row"><span>${esc(user.name)}</span><strong>${count}</strong></div>`;
+      }).join('');
+      $('overviewUsers').innerHTML = rows || '<div class="overview-user-row"><span>No users yet</span><strong>0</strong></div>';
+    }
+
+    function normalizeBoolean(value) {
+      const text = String(value ?? '').trim().toLowerCase();
+      if (['yes', 'y', 'true', '1', 'on'].includes(text)) return 'yes';
+      if (['no', 'n', 'false', '0', 'off'].includes(text)) return 'no';
+      return 'no';
+    }
+
+    const $ = id => document.getElementById(id);
+
+    // The drawer must live outside the animated admin shell.  That shell creates
+    // a stacking context which otherwise lets the backdrop sit above the drawer.
+    document.body.append($('assignment'));
+
+    // ---------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------
+    async function call(url, opt = {}) {
+      const r = await fetch(url, {
+        ...opt,
+        headers: { 'Content-Type': 'application/json', ...(opt.headers || {}) }
+      });
+      const d = r.status === 204 ? {} : await r.json();
+      if (!r.ok) throw Error(d.error || 'Request failed');
+      return d;
+    }
+
+    function esc(v) {
+      const d = document.createElement('div');
+      d.textContent = v;
+      return d.innerHTML;
+    }
+
+    // ---------------------------------------------------------------
+    // Initial load
+    // ---------------------------------------------------------------
+    async function load() {
+      try {
+        me = (await call('/api/me')).user;
+        if (me.role !== 'admin') return location.replace('index.html');
+
+        $('identity').textContent = 'Administrator Panel';
+
+        [users, companies] = await Promise.all([
+          call('/api/users').then(d => d.users),
+          call('/api/companies?view=all').then(d => d.companies)
+        ]);
+
+        renderUsers();
+        populateAssignmentUsers();
+        renderAssignmentOverview();
+
+        const adminCount = users.filter(u => u.role === 'admin').length;
+        $('adminNote').textContent = adminCount >= 2
+          ? 'Two admin accounts already exist.'
+          : 'One additional admin account may be created.';
+        $('newAdmin').style.display = adminCount >= 2 ? 'none' : '';
+      } catch (e) {
+        location.replace('login-new.html');
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // Users list rendering
+    // ---------------------------------------------------------------
+    function renderUsers() {
+      $('users').innerHTML = users.map(u => `
+        <div class="user-row" data-user-id="${esc(u.id)}">
+          <div>
+            <strong>${esc(u.name)}</strong>
+            <small>${esc(u.username)} // ${u.role.toUpperCase()}${u.role === 'user' ? ` // ${u.companyIds.length} companies` : ''}</small>
+          </div>
+          ${u.role === 'user' ? `<div class="user-actions">
+            <button class="btn-ghost" onclick="choose('${u.id}')">Manage access</button>
+            <button class="btn-ghost" onclick="resetPassword('${u.id}')">Reset password</button>
+            <button class="danger" onclick="removeUser('${u.id}')"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete user</button>
+          </div>` : '<span class="eyebrow">ADMIN</span>'}
+        </div>
+      `).join('');
+    }
+
+    // ---------------------------------------------------------------
+    // Toast notification engine (replaces alert() for feedback)
+    // ---------------------------------------------------------------
+    let toastTimer = null;
+    function showToast(message, type = 'success') {
+      const el = $('toast');
+      el.textContent = message;
+      el.className = type === 'error' ? 'show error-toast' : 'show success-toast';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = ''; }, 3200);
+    }
+
+    function flashRow(userId, className) {
+      const row = document.querySelector(`.user-row[data-user-id="${CSS.escape(userId)}"]`);
+      if (!row) return;
+      row.classList.add(className);
+      row.addEventListener('animationend', () => row.classList.remove(className), { once: true });
+    }
+
+    // ---------------------------------------------------------------
+    // Company assignment panel
+    // ---------------------------------------------------------------
+    function populateAssignmentUsers() {
+      const options = users.filter(user => user.role === 'user').map(user => `<option value="${esc(user.id)}">${esc(user.name)} (${esc(user.username)})</option>`).join('');
+      $('assignmentTargetUser').innerHTML = `<option value="">Select user</option>${options}`;
+      $('assignmentUserFilter').innerHTML = `<option value="all">All users</option>${options}`;
+    }
+
+    window.choose = id => {
+      selected = users.find(u => u.id === id);
+      $('assignment').classList.remove('hidden');
+      requestAnimationFrame(() => $('assignment').classList.add('open'));
+      $('assignmentOverlay').classList.add('show');
+      $('assignmentTitle').textContent = `${selected.name} // assigned companies`;
+      $('assignmentTargetUser').value = selected.id;
+      renderCompanies();
+    };
+
+    function closeAssignmentDrawer() {
+      $('assignment').classList.remove('open');
+      $('assignmentOverlay').classList.remove('show');
+    }
+    $('closeAssignment').onclick = closeAssignmentDrawer;
+    $('assignmentOverlay').onclick = closeAssignmentDrawer;
+
+    function renderCompanies() {
+      if (!selected) return;
+
+      const q = $('companySearch').value.toLowerCase();
+      const chosen = new Set((selected.companyIds || []).map(String));
+      const manufacturer = $('manufacturerFilter').value;
+      const distributor = $('distributorFilter').value;
+      const sourceBuddy = $('sourceBuddyFilter').value;
+      const emailAvailability = $('emailAvailabilityFilter').value;
+      const assignmentView = $('assignmentViewFilter').value;
+      const assignmentTargetId = $('assignmentTargetUser').value;
+      const assignmentStatus = $('assignmentStatusFilter').value;
+      const assignmentUserFilterValue = $('assignmentUserFilter').value;
+      const viewSize = Number($('companyViewSize').value) || 50;
+
+      const filtered = companies.filter(c => {
+        const name = String(c['Company Name'] || '').toLowerCase();
+        const storedAssignedUserId = c.assigned_user_id || null;
+        const assignedUserId = users.some(user => user.role === 'user' && user.id === storedAssignedUserId) ? storedAssignedUserId : null;
+        if (!name.includes(q)) return false;
+        if (manufacturer !== 'all' && normalizeBoolean(c['Manufacturer']) !== manufacturer) return false;
+        if (distributor !== 'all' && normalizeBoolean(c['Distributor']) !== distributor) return false;
+        if (sourceBuddy !== 'all' && normalizeBoolean(c['Source Buddy']) !== sourceBuddy) return false;
+        const hasEmail = Boolean(String(c['Email.1'] || c['Email'] || '').trim());
+        if (emailAvailability === 'has-email' && !hasEmail) return false;
+        if (emailAvailability === 'no-email' && hasEmail) return false;
+        if (assignmentView === 'available' && assignedUserId) return false;
+        if (assignmentView === 'assigned' && assignedUserId !== assignmentTargetId) return false;
+        if (assignmentStatus === 'assigned' && !assignedUserId) return false;
+        if (assignmentStatus === 'unassigned' && assignedUserId) return false;
+        if (assignmentUserFilterValue !== 'all' && assignedUserId !== assignmentUserFilterValue) return false;
+        return true;
+      });
+
+      const visible = viewSize >= 999999 ? filtered : filtered.slice(0, viewSize);
+      $('companyCount').textContent = `${filtered.length} company${filtered.length === 1 ? '' : 'ies'} available${viewSize < 999999 ? ` • showing first ${visible.length}` : ''}`;
+
+      $('companies').innerHTML = visible.map(c => `
+        <label>
+          <input type="checkbox" value="${esc(String(c['#']))}" ${chosen.has(String(c['#'])) ? 'checked' : ''}>
+          ${esc(c['Company Name'] || 'Unnamed company')} ${esc(c.assigned_user_id ? `• ${users.find(u => u.id === c.assigned_user_id)?.name || 'Assigned'}` : '• Unassigned')}
+        </label>
+      `).join('') || '<small>No matching companies.</small>';
+    }
+
+    ['companySearch', 'manufacturerFilter', 'distributorFilter', 'sourceBuddyFilter', 'emailAvailabilityFilter', 'companyViewSize', 'assignmentViewFilter', 'assignmentTargetUser', 'assignmentStatusFilter', 'assignmentUserFilter'].forEach(id => {
+      $(id).addEventListener('input', renderCompanies);
+      $(id).addEventListener('change', renderCompanies);
+    });
+
+    $('selectVisible').onclick = () => {
+      document.querySelectorAll('#companies input').forEach(input => {
+        input.checked = true;
+      });
+    };
+
+    $('clearVisible').onclick = () => {
+      document.querySelectorAll('#companies input').forEach(input => {
+        input.checked = false;
+      });
+    };
+
+    $('saveAccess').onclick = async () => {
+      const btn = $('saveAccess');
+      try {
+        $('assignError').textContent = '';
+
+        const targetUserId = $('assignmentTargetUser').value;
+        if (!targetUserId) {
+          $('assignError').textContent = 'Select a user to assign companies to.';
+          return;
+        }
+
+        const companyIds = [...document.querySelectorAll('#companies input:checked')].map(input => input.value);
+
+        btn.disabled = true;
+        btn.classList.add('is-loading');
+
+        const d = await call('/api/companies/assign', {
+          method: 'POST',
+          body: JSON.stringify({ companyIds, assignedUserId: targetUserId })
+        });
+
+        companies = d.companies || [];
+        users = users.map(user => {
+          if (user.role !== 'user') return user;
+          return {
+            ...user,
+            companyIds: companies.filter(company => company.assigned_user_id === user.id).map(company => String(company['#']))
+          };
+        });
+        selected = users.find(user => user.id === selected.id) || selected;
+        renderUsers();
+        renderAssignmentOverview();
+        renderCompanies();
+        flashRow(targetUserId, 'row-updated');
+        const assignedCount = d.assignment?.count ?? companyIds.length;
+        const assignedName = d.assignment?.userName || selected.name;
+        showToast(`${assignedCount} compan${assignedCount === 1 ? 'y' : 'ies'} assigned to ${assignedName}.`);
+      } catch (e) {
+        $('assignError').textContent = e.message;
+        showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+      }
+    };
+
+    // ---------------------------------------------------------------
+    // User actions: reset password / delete
+    // ---------------------------------------------------------------
+    window.resetPassword = async id => {
+      const password = prompt('Enter a new password (minimum 8 characters):');
+      if (!password) return;
+      try {
+        await call(`/api/users/${id}/password`, {
+          method: 'PUT',
+          body: JSON.stringify({ password })
+        });
+        flashRow(id, 'row-updated');
+        showToast('Password reset successfully.');
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    };
+
+    function closeDeleteModal() {
+      pendingDeletion = null;
+      $('deleteModal').classList.add('hidden');
+    }
+
+    window.removeUser = id => {
+      const user = users.find(item => item.id === id);
+      if (!user) return;
+      pendingDeletion = id;
+      $('deleteMessage').textContent = `${user.name} will be deleted and their assigned companies will return to the unassigned pool. This action cannot be undone.`;
+      $('deleteModal').classList.remove('hidden');
+      $('confirmDelete').focus();
+    };
+
+    $('cancelDelete').onclick = closeDeleteModal;
+    $('deleteModal').onclick = event => {
+      if (event.target === $('deleteModal')) closeDeleteModal();
+    };
+
+    $('confirmDelete').onclick = async () => {
+      if (!pendingDeletion) return;
+      const id = pendingDeletion;
+      const btn = $('confirmDelete');
+      btn.disabled = true;
+      btn.classList.add('is-loading');
+      try {
+        const row = document.querySelector(`.user-row[data-user-id="${CSS.escape(id)}"]`);
+        if (row) row.classList.add('row-removing');
+        await call(`/api/users/${id}`, { method: 'DELETE' });
+        closeDeleteModal();
+        showToast('User deleted.');
+        setTimeout(load, row ? 260 : 0);
+      } catch (e) {
+        showToast(e.message, 'error');
+        const row = document.querySelector(`.user-row[data-user-id="${CSS.escape(id)}"]`);
+        if (row) row.classList.remove('row-removing');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+      }
+    };
+
+    // ---------------------------------------------------------------
+    // Create user / create admin forms
+    // ---------------------------------------------------------------
+    $('newUser').onsubmit = async e => {
+      e.preventDefault();
+      const btn = e.target.querySelector('.btn-primary');
+      btn.disabled = true;
+      btn.classList.add('is-loading');
+      try {
+        $('createError').textContent = '';
+        const created = await call('/api/users', {
+          method: 'POST',
+          body: JSON.stringify(Object.fromEntries(new FormData(e.target)))
+        });
+        e.target.reset();
+        await load();
+        if (created && created.user && created.user.id) flashRow(created.user.id, 'row-added');
+        showToast('User created successfully.');
+      } catch (x) {
+        $('createError').textContent = x.message;
+        showToast(x.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+      }
+    };
+
+    $('newAdmin').onsubmit = async e => {
+      e.preventDefault();
+      const btn = e.target.querySelector('.btn-primary');
+      btn.disabled = true;
+      btn.classList.add('is-loading');
+      try {
+        $('adminError').textContent = '';
+        await call('/api/admins', {
+          method: 'POST',
+          body: JSON.stringify(Object.fromEntries(new FormData(e.target)))
+        });
+        e.target.reset();
+        await load();
+        showToast('Administrator created successfully.');
+      } catch (x) {
+        $('adminError').textContent = x.message;
+        showToast(x.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+      }
+    };
+
+    // ---------------------------------------------------------------
+    // Logout
+    // ---------------------------------------------------------------
+    $('logout').onclick = async () => {
+      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+      history.replaceState(null, '', 'login-new.html');
+      location.replace('login-new.html');
+    };
+
+    // ---------------------------------------------------------------
+    // Kick things off
+    // ---------------------------------------------------------------
+    load();
+  </script>
+</body>
+</html>
